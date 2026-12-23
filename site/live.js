@@ -141,6 +141,12 @@ function say(who, text, done) {
   return () => { if (over) return; over = true; clearTimeout(tm); synth.cancel() };
 }
 function sayC(who, text, done) { let over = false; const fin = () => { if (!over) { over = true; done() } }; TTS.speak(spoken(text), { voice: CV[who] || 'buttery', language: 'ar-EG' }).then(fin, e => { if (over) return; if (cErr(e)) { const s = say(who, text, fin); stopC = s } else fin() }); let stopC = null; return () => { if (over) return; over = true; stopC ? stopC() : TTS.stop().catch(() => 0) } }
+// 0. The site's own recordings (audio/list.js: line -> text it was made from). A line whose text has changed falls back to the voices below.
+const FA = typeof AUD === 'object' ? AUD : null, FEL = FA ? new Audio() : null, fSum = t => { let h = 5381; for (const c of t) h = (h * 33 + c.codePointAt(0)) % 4294967296; return h };
+const fKey = (p, i) => { const s = p.a[i], k = `${p.sh.dataset.id}-${i}`; return FA && SND.on && s && s.text && FA[k] === fSum(s.text) ? k : '' };
+function playF(k, s, done) { let over = false, alt = null; const fin = () => { if (over) return; over = true; FEL.onended = FEL.onerror = null; setTimeout(done, 220) }, bad = () => { if (over || alt) return; FEL.onended = FEL.onerror = null; alt = say(s.who, s.text, () => { if (!over) { over = true; done() } }) };
+  FEL.onended = fin; FEL.onerror = bad; FEL.src = `audio/${k}.mp3`; FEL.play().catch(e => { if (e && e.name !== 'AbortError') bad() });
+  return () => { if (over) return; over = true; FEL.onended = FEL.onerror = null; FEL.pause(); alt && alt() } }
 // true: carry on with another voice
 function cErr(e) { const c = e && e.code; if (c === 'stopped' || c === 'busy' || c === 'no_gesture') return false; if (c === 'not_granted') { cBad = true; SND.on = false; return false } cBad = true; return true }
 function playC(p, i) {
@@ -167,7 +173,7 @@ function show(i) {
   p.c = 0; p.stop && p.stop(); mouth(0, 0); p.i = i; if (i >= p.a.length) return endScene();
   view(p, i); const s = p.a[i]; if (p.pause) return; const next = () => { mouth(0, 0); if (P === p && !p.pause) { p.sh.isConnected ? show(i + 1) : endScene() } };
   if (!s.text) { const t = setTimeout(next, 900); p.stop = () => clearTimeout(t); return }
-  mouth(s.el.classList.contains('sh-d') ? s.el.nextElementSibling : s.el, 1); p.stop = say(s.who, s.text, next);
+  mouth(s.el.classList.contains('sh-d') ? s.el.nextElementSibling : s.el, 1); const k = fKey(p, i); if (k && fKey(p, i + 1)) fetch(`audio/${fKey(p, i + 1)}.mp3`).catch(() => 0); p.stop = k ? playF(k, s, next) : say(s.who, s.text, next);
 }
 function endScene() { const p = P; if (!p) return; P = null; p.stop && p.stop(); mouth(0, 0); p.a.forEach(s => s.el.classList.remove('hid', 'now')); ui(p.sh, p.i >= p.a.length) }
 function ui(sh, done) {
@@ -182,11 +188,11 @@ function control(sh, w) {
   if (w === 'play') {
     if (on) { const p = P; p.pause = !p.pause; if (p.pause) { if (p.c && p.stop) TTS.pause().catch(() => 0); else { p.stop && p.stop(); p.stop = null } mouth(0, 0); ui() } else if (p.c && p.stop && !p.again) { TTS.resume().catch(() => 0); ui() } else { p.again = false; show(p.i) } return }
     endScene(); P = { sh, a: scene(sh), i: 0, pause: false }; const p = P;
-    if (SND.on && !useC() && synth && !arV().length) { p.a.forEach((s, k) => s.el.classList.toggle('hid', k > 0)); const t = setTimeout(() => { if (P === p) { voiceNote(); show(0) } }, 700); p.stop = () => clearTimeout(t); ui() } else { voiceNote(); show(0) } return
+    if (SND.on && !FA && !useC() && synth && !arV().length) { p.a.forEach((s, k) => s.el.classList.toggle('hid', k > 0)); const t = setTimeout(() => { if (P === p) { voiceNote(); show(0) } }, 700); p.stop = () => clearTimeout(t); ui() } else { voiceNote(); show(0) } return
   }
   if (on) { P.pause = false; P.again = false; show(w === 'next' ? P.i + 1 : Math.max(0, P.i - 1)) }
 }
-const voiceNote = () => { const v = arV(); SND.note = !SND.on || useC() ? '' : !v.length ? 'مفيش صوت عربي على جهازك، فالمشهد هيمشي بالكتابة. جرّب متصفح Edge.' : !/EG/i.test(v[0].lang) ? 'صوت جهازك عربي بس مش مصري. متصفح Edge فيه صوت مصري.' : '' };
+const voiceNote = () => { const v = arV(); SND.note = !SND.on || FA || useC() ? '' : !v.length ? 'مفيش صوت عربي على جهازك، فالمشهد هيمشي بالكتابة. جرّب متصفح Edge.' : !/EG/i.test(v[0].lang) ? 'صوت جهازك عربي بس مش مصري. متصفح Edge فيه صوت مصري.' : '' };
 const srcText = () => document.querySelectorAll('[data-pl=src]').forEach(b => { b.textContent = useC() ? 'صوت الجهاز' : 'صوت Claude'; b.hidden = !bothV() });
 const playBar = () => `<div class="pl"><button type="button" class="go" data-pl="play">▶ شغّل المشهد</button><button type="button" data-pl="prev">السابق</button><button type="button" data-pl="next">التالي</button><button type="button" data-pl="snd" aria-pressed="${SND.on}">${SND.on ? '🔊 الصوت' : '🔇 صامت'}</button><button type="button" data-pl="src" ${bothV() ? '' : 'hidden'}>${useC() ? 'صوت الجهاز' : 'صوت Claude'}</button><span class="pl-p"><i></i></span><span class="pl-n" role="status"></span></div>`;
 
