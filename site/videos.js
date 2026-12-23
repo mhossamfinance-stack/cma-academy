@@ -52,4 +52,4 @@ document.addEventListener('click', e => { const a = e.target.closest('a[data-v]'
   document.addEventListener('securitypolicyviolation', csp);
   $d('[data-c]').onclick = async ev => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(url); b.textContent = 'اتنسخ ✓' } catch { getSelection().selectAllChildren($d('.en')); b.textContent = 'الرابط متحدد، انسخه' } };
   $d('[data-x]').onclick = () => d.close(); d.onclose = () => { document.removeEventListener('securitypolicyviolation', csp); d.remove() };
-  document.body.append(d); d.showModal() });
+  addEventListener('hashchange', () => d.close(), { once: true }); document.body.append(d); d.showModal() });
